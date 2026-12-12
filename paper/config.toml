@@ -24,7 +24,7 @@ mode = "compound"           # compound | linear
 [life.instinct]
 death_line = 10.0           # at or below this net worth the bot closes everything and stops for good
 comfort_runway_days = 180
-base_risk_pct = 1.0         # % of net worth risked per trade when there is no pressure
+base_risk_pct = 2.0         # % of net worth risked per trade with no pressure (2% beat 1% and 3%: research/compare.py --risk)
 max_size_multiplier = 3.0   # full pressure = 3x the base risk
 max_risk_pct = 5.0          # never more than this per trade
 max_position_fraction = 0.5 # one position's size vs net worth
