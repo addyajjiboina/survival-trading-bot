@@ -125,13 +125,20 @@ def main() -> None:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--tune", action="store_true")
     mode.add_argument("--final", action="store_true")
+    mode.add_argument(
+        "--cash",
+        action="store_true",
+        help="dual momentum: cash vs always invested vs fallback",
+    )
     ap.add_argument(
         "--only",
         default="",
         help="--final: only strategies whose label contains this text",
     )
     ap.add_argument(
-        "--period", choices=["A", "B"], help="--final: only this test period"
+        "--period",
+        choices=["T", "A", "B"],
+        help="only this period (T = training, --cash only)",
     )
     args = ap.parse_args()
     cfg = load(CONFIG)
@@ -155,6 +162,32 @@ def main() -> None:
         return
 
     dm = "strategies/dual_momentum.py:DualMomentum"
+    if args.cash:
+        cash_candidates = [
+            ("dual momentum: cash when nothing rises", strategy(cfg, dm, **DM_CHOSEN)),
+            (
+                "dual momentum: always hold top 3",
+                strategy(cfg, dm, **DM_CHOSEN, min_momentum=-1.0),
+            ),
+            (
+                "dual momentum: fallback best one, half size",
+                strategy(cfg, dm, **DM_CHOSEN, fallback_scale=0.5),
+            ),
+        ]
+        cash_candidates = [
+            (label, c) for label, c in cash_candidates if args.only in label
+        ]
+        chosen = {"T": [TRAIN], "A": [TEST_A], "B": [TEST_B]}.get(
+            args.period or "", [TRAIN, TEST_A, TEST_B]
+        )
+        for period in chosen:
+            table(
+                period,
+                fetch_history(cfg, period.start, period.end),
+                cash_candidates,
+                capital,
+            )
+        return
     fpt = "strategies/fear_rebound.py:FearPlusTrend"
     vt = "strategies/vol_target.py:VolTarget"
     candidates = [
