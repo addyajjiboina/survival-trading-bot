@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv venv -q .venv
+uv venv -q --allow-existing .venv
 uv pip install -q -e .
 
 db=paper/survival.sqlite
