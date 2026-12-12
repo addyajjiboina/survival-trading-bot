@@ -15,3 +15,7 @@ config.toml
 *.sqlite
 *.sqlite3
 KILL
+
+# the daily paper run keeps its config and books in the repo so each run picks up where the last left off
+!paper/config.toml
+!paper/survival.sqlite
