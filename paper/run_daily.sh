@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One paper-trading cycle. Run from the repo root once a day, a few minutes after 00:05 UTC.
 # Pays the cost of living since the last run, checks stops, runs the strategy on completed daily
-# candles, then writes the books (paper/survival.sqlite), a log line and STATUS.md for committing.
+# candles, then writes the books (paper/survival.sqlite), a log line, STATUS.md and the tracker's
+# files (paper/dashboard/*.json) for committing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,6 +28,7 @@ if grep -q "bars .* failed" <<<"$out"; then
 fi
 
 echo "$stamp  $(tail -n 1 <<<"$out")" >> paper/log.txt
+uv run python paper/export_dashboard.py
 {
   echo "# Paper bot status"
   echo
