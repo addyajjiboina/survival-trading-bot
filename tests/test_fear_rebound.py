@@ -199,3 +199,18 @@ def test_uptrend_filter_skips_falling_knives(
     bars = _bars(closes, [100.0] * 60, [15.0] * 60, [50.0] * 59 + [10.0])
     strategy.prepare(bars, instruments, NOW)  # type: ignore[attr-defined]
     assert {s.symbol for s in strategy.signals(bars, instruments, set(), NOW)} == expected  # type: ignore[attr-defined]
+
+
+def test_realised_vols_match_a_plain_standard_deviation() -> None:
+    import itertools
+    import math
+    import statistics
+    import sys
+
+    sys.path.insert(0, "strategies")
+    from vol_target import realised_vols
+
+    closes = [100 * math.exp(0.01 * math.sin(i) + 0.002 * i) for i in range(80)]
+    rets = [math.log(b / a) for a, b in itertools.pairwise(closes)]
+    expected = [statistics.stdev(rets[i - 30 : i]) for i in range(30, len(rets) + 1)]
+    assert realised_vols(closes, 30) == pytest.approx(expected)

@@ -125,6 +125,14 @@ def main() -> None:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--tune", action="store_true")
     mode.add_argument("--final", action="store_true")
+    ap.add_argument(
+        "--only",
+        default="",
+        help="--final: only strategies whose label contains this text",
+    )
+    ap.add_argument(
+        "--period", choices=["A", "B"], help="--final: only this test period"
+    )
     args = ap.parse_args()
     cfg = load(CONFIG)
     capital = cfg.starting_capital
@@ -157,7 +165,9 @@ def main() -> None:
         ("vol target + fear + trend", strategy(cfg, vt, inner=fpt, **FEAR)),
         ("vol target + dual momentum", strategy(cfg, vt, inner=dm, **DM_CHOSEN)),
     ]
-    for period in (TEST_A, TEST_B):
+    candidates = [(label, c) for label, c in candidates if args.only in label]
+    periods = {"A": [TEST_A], "B": [TEST_B]}.get(args.period or "", [TEST_A, TEST_B])
+    for period in periods:
         history = fetch_history(cfg, period.start, period.end)
         table(period, history, candidates, capital)
 

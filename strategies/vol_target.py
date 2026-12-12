@@ -33,15 +33,25 @@ from survival.types import Bar, Instrument
 
 
 def realised_vols(closes: list[float], window: int = 30) -> list[float]:
-    """Rolling standard deviations of daily log returns, one per day once `window` returns exist."""
-    rets = [
-        math.log(b / a)
-        for a, b in itertools.pairwise(closes)
-        if a > 0 and b > 0
-    ]
-    return [
-        statistics.stdev(rets[i - window : i]) for i in range(window, len(rets) + 1)
-    ]
+    """Rolling standard deviations of daily log returns, one per day once `window` returns exist.
+
+    Uses running sums, so it is linear in the number of closes (it runs every simulated day in a backtest).
+    """
+    rets = [math.log(b / a) for a, b in itertools.pairwise(closes) if a > 0 and b > 0]
+    if window < 2 or len(rets) < window:
+        return []
+    total = sum(rets[:window])
+    squares = sum(r * r for r in rets[:window])
+
+    def sd() -> float:
+        return math.sqrt(max((squares - total * total / window) / (window - 1), 0.0))
+
+    out = [sd()]
+    for i in range(window, len(rets)):
+        total += rets[i] - rets[i - window]
+        squares += rets[i] * rets[i] - rets[i - window] * rets[i - window]
+        out.append(sd())
+    return out
 
 
 def stress_scale(series: list[float], lookback: int, low: float, high: float) -> float:
