@@ -152,3 +152,31 @@ def test_research_config_loads() -> None:
         "VIX",
         "CRYPTO_FNG",
     }
+
+
+def test_ledger_remembers_why_a_position_was_opened(tmp_path: Path) -> None:
+    from survival.ledger import Ledger
+
+    ledger = Ledger(tmp_path / "b.sqlite", 100.0)
+    ledger.apply_fill("SPY", "buy", 1.0, 50.0, 0.0, "[fear] panic buy", "paper", NOW)
+    assert ledger.entry_reason("SPY") == "[fear] panic buy"
+    assert ledger.entry_reason("BTC-USD") is None
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [("[fear] panic buy", True), ("[trend] breakout", False), ("", False)],
+)
+def test_fear_plus_trend_routes_exits_to_the_rule_that_entered(
+    instruments: list[Instrument], entry: str, expected: bool
+) -> None:
+    cfg = StrategyConfig(
+        name="strategies/fear_rebound.py:FearPlusTrend", params={"vix_lookback": 60}
+    )
+    combo = load_strategy(cfg)
+    # Crypto fear has faded (fear rebound would sell) while the price is still near its highs (breakout would hold).
+    bars = _bars(
+        [100.0 + i for i in range(150)], CRASH, [15.0] * 60, [50.0] * 59 + [60.0]
+    )
+    combo.prepare(bars, instruments, NOW, {"BTC-USD": entry})  # type: ignore[attr-defined]
+    assert combo.exit_due("BTC-USD", bars["BTC-USD"], 1, NOW) is expected

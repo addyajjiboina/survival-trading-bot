@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from survival.life.burn import CostOfLiving
@@ -68,7 +68,7 @@ class Ledger:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         if self.get("starting_capital") is None:
-            born = born or datetime.now(timezone.utc)
+            born = born or datetime.now(UTC)
             self.set("starting_capital", repr(float(starting_capital)))
             self.set("cash", repr(float(starting_capital)))
             self.set("born", born.isoformat())
@@ -112,6 +112,16 @@ class Ledger:
     def positions(self) -> dict[str, Position]:
         rows = self.conn.execute("SELECT * FROM positions").fetchall()
         return {r["symbol"]: Position(r["symbol"], r["qty"], r["avg_price"], r["stop"], r["fees"], r["opened_at"]) for r in rows}
+
+    def entry_reason(self, symbol: str) -> str | None:
+        """The reason given on the fill that opened the current position in `symbol`, if any."""
+        pos = self.positions().get(symbol)
+        if pos is None:
+            return None
+        row = self.conn.execute(
+            "SELECT reason FROM fills WHERE symbol = ? AND ts = ? ORDER BY id LIMIT 1", (symbol, pos.opened_at)
+        ).fetchone()
+        return row["reason"] if row else None
 
     def set_stop(self, symbol: str, stop: float | None) -> None:
         self.conn.execute("UPDATE positions SET stop = ? WHERE symbol = ?", (stop, symbol))

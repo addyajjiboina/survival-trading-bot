@@ -26,12 +26,27 @@ GRID: dict[str, list[float]] = {
     "fng_fear": [20, 25],
     "stop_atr": [2.0, 3.0],
 }
+# Best fear settings on the training period (Dec 2023 - Jun 2025), held fixed while comparing exit styles.
+CHOSEN: dict[str, object] = {
+    "rsi_max": 40,
+    "vix_fear_pct": 0.8,
+    "fng_fear": 25,
+    "stop_atr": 2.0,
+}
+VARIANTS: list[tuple[str, str, dict[str, object]]] = []
+for _cls, _name in (("FearRebound", "fear only"), ("FearPlusTrend", "fear + trend")):
+    for _on_mean, _exit in ((True, "sell at average"), (False, "let winners run")):
+        for _hold in (20, 40):
+            _extra: dict[str, object] = {"exit_on_mean": _on_mean, "max_hold": _hold}
+            VARIANTS.append((f"{_name}, {_exit}, max_hold={_hold}", _cls, _extra))
 
 
-def with_params(cfg: Config, **params: float) -> Config:
-    """Copy of cfg with some [strategy.params] replaced."""
+def with_params(cfg: Config, cls: str = "FearRebound", **params: object) -> Config:
+    """Copy of cfg using strategy class `cls` from strategies/fear_rebound.py, with some params replaced."""
     strategy = dataclasses.replace(
-        cfg.strategy, params={**cfg.strategy.params, **params}
+        cfg.strategy,
+        name=f"strategies/fear_rebound.py:{cls}",
+        params={**cfg.strategy.params, **params},
     )
     return dataclasses.replace(cfg, strategy=strategy)
 
@@ -49,6 +64,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", required=True)
     ap.add_argument("--end", required=True)
+    ap.add_argument(
+        "--grid",
+        action="store_true",
+        help="sweep the fear settings instead of the exit variants",
+    )
     args = ap.parse_args()
     start = datetime.fromisoformat(args.start).replace(tzinfo=UTC)
     end = datetime.fromisoformat(args.end).replace(tzinfo=UTC)
@@ -65,10 +85,24 @@ def main() -> None:
     )
     print(row("baseline: built-in breakout", run(baseline_cfg, history, start, end)))
     results = []
-    for values in itertools.product(*GRID.values()):
-        params = dict(zip(GRID, values, strict=True))
-        label = " ".join(f"{k}={v:g}" for k, v in params.items())
-        results.append((label, run(with_params(cfg, **params), history, start, end)))
+    if args.grid:
+        for values in itertools.product(*GRID.values()):
+            params = dict(zip(GRID, values, strict=True))
+            label = " ".join(f"{k}={v:g}" for k, v in params.items())
+            results.append(
+                (
+                    label,
+                    run(with_params(cfg, "FearRebound", **params), history, start, end),
+                )
+            )
+    else:
+        for label, cls, extra in VARIANTS:
+            results.append(
+                (
+                    label,
+                    run(with_params(cfg, cls, **CHOSEN, **extra), history, start, end),
+                )
+            )
     for label, r in sorted(results, key=lambda x: x[1].final_net_worth, reverse=True):
         print(row(label, r))
 

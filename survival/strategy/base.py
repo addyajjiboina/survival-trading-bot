@@ -13,9 +13,10 @@ A strategy is any object with these three things:
     exit_due(symbol, bars, direction, now) -> bool
         Should the open position in `symbol` (direction 1 long, -1 short) be closed at today's close?
 
-    prepare(bars, instruments, now) -> None   (optional)
-        Called once a day with every instrument's bars, before exit_due and signals. Use it when exits
-        depend on another instrument, such as a data-only fear gauge.
+    prepare(bars, instruments, now, entries) -> None   (optional)
+        Called once a day with every instrument's bars, before exit_due and signals. `entries` maps each
+        open position's symbol to the reason its entry signal gave. Use it when exits depend on another
+        instrument (such as a data-only fear gauge) or on which rule opened the position.
 
 The bot handles everything else: sizing, caps, stops, the cost of living, death. Strategies never place orders.
 """

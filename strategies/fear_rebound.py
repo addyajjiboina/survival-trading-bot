@@ -15,13 +15,16 @@ Entry (long only), on completed daily bars:
 
 Exit at the close when any of these happens:
 - the fear has faded: Fear & Greed at or above `fng_calm`, or the VIX back at or below its median
-- the price is back at its `mean_days`-day average
+- the price is back at its `mean_days`-day average (only if `exit_on_mean` is true; false lets winners run)
 - `max_hold` days have passed since the market was last oversold
+
+FearPlusTrend, below, runs this alongside the built-in breakout: the breakout earns in trends, fear rebound in
+panics, so the money isn't left idle between panics. Each position is closed by the rule that opened it.
 
 Use it from a config:
 
     [strategy]
-    name = "strategies/fear_rebound.py:FearRebound"
+    name = "strategies/fear_rebound.py:FearRebound"     # or :FearPlusTrend for both strategies
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from datetime import datetime
 
 from survival.config import StrategyConfig
 from survival.strategy.base import Signal, average_true_range, completed, rsi, sma
+from survival.strategy.breakout import Breakout
 from survival.types import Bar, Instrument
 
 
@@ -50,6 +54,7 @@ class FearRebound:
         self.mean_days = int(p.get("mean_days", 20))
         self.max_hold = int(p.get("max_hold", 20))
         self.stop_atr = float(p.get("stop_atr", 3.0))
+        self.exit_on_mean = bool(p.get("exit_on_mean", True))
         if (
             not 0 < self.vix_fear_pct < 1
             or not 0 <= self.fng_fear < self.fng_calm <= 100
@@ -64,7 +69,11 @@ class FearRebound:
         self._crypto: set[str] = set()
 
     def prepare(
-        self, bars: dict[str, list[Bar]], instruments: list[Instrument], now: datetime
+        self,
+        bars: dict[str, list[Bar]],
+        instruments: list[Instrument],
+        now: datetime,
+        entries: dict[str, str] | None = None,
     ) -> None:
         """Read today's fear gauges, from completed bars only."""
         self._vix = [b.close for b in completed(bars.get(self.vix_symbol, []), now)]
@@ -149,6 +158,65 @@ class FearRebound:
         mean = sma(closes, self.mean_days)
         return (
             self._calm(symbol)
-            or (mean is not None and closes[-1] >= mean)
+            or (self.exit_on_mean and mean is not None and closes[-1] >= mean)
             or self._days_since_oversold(closes) > self.max_hold
         )
+
+
+FEAR_TAG = "[fear] "
+TREND_TAG = "[trend] "
+
+
+class FearPlusTrend:
+    """Fear rebound plus the built-in breakout, sharing one bankroll.
+
+    Fear signals go first (they are rarer), then breakout signals. Entry reasons are tagged [fear] or [trend],
+    and each open position is closed by the strategy whose tag it carries (untagged ones count as trend).
+    The breakout uses the [strategy] settings (entry_days, exit_days, trend_days, stop_atr, regime); the fear
+    rebound uses [strategy.params].
+    """
+
+    def __init__(self, cfg: StrategyConfig) -> None:
+        self.fear = FearRebound(cfg)
+        self.trend = Breakout(cfg)
+        self.history_days = max(self.fear.history_days, self.trend.history_days)
+        self._entries: dict[str, str] = {}
+
+    def prepare(
+        self,
+        bars: dict[str, list[Bar]],
+        instruments: list[Instrument],
+        now: datetime,
+        entries: dict[str, str] | None = None,
+    ) -> None:
+        """Pass the gauges to the fear rebound and remember which rule opened each position."""
+        self.fear.prepare(bars, instruments, now)
+        self._entries = dict(entries or {})
+
+    def signals(
+        self,
+        bars: dict[str, list[Bar]],
+        instruments: list[Instrument],
+        skip: set[str],
+        now: datetime,
+    ) -> list[Signal]:
+        """Fear rebound signals first, then breakout signals for the remaining tradable markets."""
+        tradable = [i for i in instruments if i.tradable]
+        fear = [
+            Signal(s.symbol, s.direction, s.strength, s.stop, FEAR_TAG + s.reason)
+            for s in self.fear.signals(bars, tradable, skip, now)
+        ]
+        taken = skip | {s.symbol for s in fear}
+        trend = [
+            Signal(s.symbol, s.direction, s.strength, s.stop, TREND_TAG + s.reason)
+            for s in self.trend.signals(bars, tradable, taken, now)
+        ]
+        return fear + trend
+
+    def exit_due(
+        self, symbol: str, bars: list[Bar], direction: int, now: datetime
+    ) -> bool:
+        """Ask the strategy that opened the position."""
+        if self._entries.get(symbol, "").startswith(FEAR_TAG):
+            return self.fear.exit_due(symbol, bars, direction, now)
+        return self.trend.exit_due(symbol, bars, direction, now)

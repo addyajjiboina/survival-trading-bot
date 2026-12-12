@@ -138,7 +138,10 @@ class Bot:
                 log.warning("bars %s failed: %s", inst.symbol, exc)
         prepare = getattr(self.strategy, "prepare", None)
         if prepare is not None:
-            prepare(bars, self.cfg.instruments, now)  # optional hook: lets exit_due see other instruments' bars (e.g. a fear gauge)
+            # Optional hook: lets exit_due see other instruments' bars (e.g. a fear gauge) and why each open
+            # position was opened (so a strategy made of several can route an exit to the one that entered).
+            entries = {s: self.ledger.entry_reason(s) or "" for s in self.ledger.positions()}
+            prepare(bars, self.cfg.instruments, now, entries)
         lines = []
         exited = set()
         for symbol, pos in self.ledger.positions().items():
