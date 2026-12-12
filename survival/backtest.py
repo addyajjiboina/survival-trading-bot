@@ -20,6 +20,7 @@ from survival.config import Config
 from survival.data.base import DataRouter
 from survival.ledger import Ledger
 from survival.notify import RecordingNotifier
+from survival.stats import daily_returns, max_drawdown, sharpe, volatility
 from survival.types import Bar, Quote
 
 
@@ -63,12 +64,19 @@ class Result:
     trades: int
     wins: int
     costs_paid: float
+    sharpe: float | None = None
+    volatility: float | None = None
 
     def summary(self) -> str:
         fate = f"DIED {self.died_at:%Y-%m-%d}" if self.died_at else "alive"
         return (f"{self.start:%Y-%m-%d} -> {self.end:%Y-%m-%d}: {fate}, net worth {self.final_net_worth:.2f} "
                 f"(peak {self.peak_net_worth:.2f}, max drawdown {self.max_drawdown:.0%}), {self.trades} trades "
-                f"({self.wins} wins), cost of living paid {self.costs_paid:.2f}")
+                f"({self.wins} wins), cost of living paid {self.costs_paid:.2f}, "
+                f"Sharpe {_fmt(self.sharpe, '.2f')}, volatility {_fmt(self.volatility, '.0%')}")
+
+
+def _fmt(value: float | None, spec: str) -> str:
+    return "n/a" if value is None else format(value, spec)
 
 
 def run(cfg: Config, history: HistoricalData, start: datetime, end: datetime) -> Result:
@@ -84,17 +92,17 @@ def run(cfg: Config, history: HistoricalData, start: datetime, end: datetime) ->
             break
         now[0] += timedelta(days=1)
     rows = ledger.conn.execute("SELECT net_worth FROM snapshots ORDER BY rowid").fetchall()
-    peak, mdd = cfg.starting_capital, 0.0
-    for r in rows:
-        peak = max(peak, r["net_worth"])
-        mdd = max(mdd, (peak - r["net_worth"]) / peak if peak > 0 else 0.0)
+    values = [r["net_worth"] for r in rows]
+    peak = max([cfg.starting_capital, *values])
+    mdd = max_drawdown(values, start=cfg.starting_capital)
+    rets = daily_returns(values)
     trades = ledger.trades()
     died = datetime.fromisoformat(ledger.get("died_at")) if ledger.dead else None
     final = rows[-1]["net_worth"] if rows else cfg.starting_capital
     if ledger.dead:
         final = ledger.net_worth({})
     return Result(born, min(now[0], end), final, peak, mdd, died, len(trades),
-                  sum(1 for t in trades if t["pnl"] > 0), ledger.costs_total())
+                  sum(1 for t in trades if t["pnl"] > 0), ledger.costs_total(), sharpe(rets), volatility(rets))
 
 
 def odds(cfg: Config, history: HistoricalData, first: datetime, last: datetime, horizon_days: int,
@@ -118,6 +126,10 @@ def odds(cfg: Config, history: HistoricalData, first: datetime, last: datetime, 
         + (f"  median net worth if alive: {statistics.median(r.final_net_worth for r in alive):.2f} "
            f"(start {cfg.starting_capital:.2f})" if alive else "  no survivors")
     )
+    sharpes = [r.sharpe for r in results if r.sharpe is not None]
+    if sharpes:
+        text += (f"\n  median Sharpe: {statistics.median(sharpes):.2f}, "
+                 f"median max drawdown: {statistics.median(r.max_drawdown for r in results):.0%}")
     return results, text
 
 
