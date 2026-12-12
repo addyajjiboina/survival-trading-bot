@@ -38,17 +38,17 @@ max_positions = 6
 #   name = "my_package.momentum:Momentum"          (an importable module)
 # Your strategy's own settings go under [strategy.params].
 [strategy]
-name = "breakout"
-entry_days = 20             # entry_days .. regime are the breakout's settings
-exit_days = 10
-trend_days = 100
-stop_atr = 2.0
-regime = "self"             # "self" = each market's own trend, or one symbol for all (e.g. "BTC-USD")
+# Dual momentum: hold the 3 markets that rose most over the last 60 days, but only while they are actually
+# rising; otherwise stay in cash. Chosen over the built-in breakout and fear + trend because it grew in the most
+# backtest lives in every period tested. See strategies/dual_momentum.py and research/compare.py.
+name = "strategies/dual_momentum.py:DualMomentum"
 
-[strategy.params]           # read by custom strategies; the breakout ignores it
-fast = 20
-slow = 50
-stop_atr = 2.5
+[strategy.params]
+lookback_days = 60          # momentum = return over the last 60 days (chosen on Dec 2023 - Jun 2025 only)
+top_n = 3                   # hold the 3 best-ranked markets with a positive return
+exit_rank = 5               # sell once a holding drops out of the top 5, or its return turns negative
+allow_short = false         # long only
+stop_atr = 3.0              # protective stop 3 x the 14-day average true range below the entry
 
 # ---- instruments ---------------------------------------------------------------------------------
 # data:   coinbase (crypto, keyless) | yahoo (stocks, ETFs, futures like GC=F, FX like EURUSD=X)

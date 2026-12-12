@@ -43,6 +43,7 @@ class TradeRow:
     id: int
     symbol: str
     group: str
+    strategy: str
     direction: str
     qty: float
     entry: float
@@ -59,6 +60,7 @@ class PositionRow:
 
     symbol: str
     group: str
+    strategy: str
     direction: str
     qty: float
     avg_price: float
@@ -86,6 +88,20 @@ def group_of(by_symbol: dict[str, Instrument], symbol: str) -> str:
     return GROUPS.get(inst.asset_class, "Other") if inst else "Other"
 
 
+def strategy_of(conn: sqlite3.Connection, symbol: str, opened_at: str) -> str:
+    """Which rule opened the position, from the reason on its opening fill."""
+    row = conn.execute(
+        "SELECT reason FROM fills WHERE symbol = ? AND ts = ? ORDER BY id LIMIT 1",
+        (symbol, opened_at),
+    ).fetchone()
+    reason = str(row[0]) if row else ""
+    if reason.startswith("momentum"):
+        return "momentum"
+    if reason.startswith("[fear]"):
+        return "fear"
+    return "breakout"
+
+
 def read_trades(
     conn: sqlite3.Connection, by_symbol: dict[str, Instrument]
 ) -> list[TradeRow]:
@@ -98,6 +114,7 @@ def read_trades(
             r[0],
             r[1],
             group_of(by_symbol, r[1]),
+            strategy_of(conn, r[1], r[7]),
             r[2],
             r[3],
             r[4],
@@ -135,6 +152,7 @@ def read_positions(
             PositionRow(
                 symbol,
                 group_of(by_symbol, symbol),
+                strategy_of(conn, symbol, opened),
                 "long" if qty > 0 else "short",
                 abs(qty),
                 avg,
