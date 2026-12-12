@@ -1,0 +1,143 @@
+# Copy to config.toml (git-ignored) and edit. Secrets go in .env or the environment, never here.
+
+mode = "paper"              # paper = simulate every order | live = send through each instrument's broker
+starting_capital = 100.0
+db_path = "research/fear_rebound.sqlite"
+kill_file = "research/KILL"     # create this file to block new entries (exits and stops still run)
+cycle_seconds = 60
+eval_minute = 5             # strategy runs once a day, 5 minutes after 00:00 UTC (daily candles close then)
+
+# ---- the cost of living --------------------------------------------------------------------------
+# Charged every cycle against net worth. It grows on a schedule, so the bot has to grow faster than
+# its costs or die. Day-0 cost here is $0.05/day, +5% every month, compounding:
+# ~$0.09/day after a year, ~$0.16/day after two, ~$0.29/day after three (~$144 paid over 3 years).
+# "weekly" with the same rate is far harsher: ~$0.63/day after one year.
+[life.burn]
+base_per_day = 0.05
+escalation = "monthly"      # none | daily | weekly | monthly (30 days)
+rate = 0.05                 # +5% per period
+mode = "compound"           # compound | linear
+
+# ---- the survival instinct -----------------------------------------------------------------------
+# runway = (net worth - death_line) / today's cost of living. Pressure rises as runway falls below
+# comfort_runway_days, and pressure multiplies the risk taken per trade, up to the caps.
+[life.instinct]
+death_line = 10.0           # at or below this net worth the bot closes everything and stops for good
+comfort_runway_days = 180
+base_risk_pct = 1.0         # % of net worth risked per trade when there is no pressure
+max_size_multiplier = 3.0   # full pressure = 3x the base risk
+max_risk_pct = 5.0          # never more than this per trade
+max_position_fraction = 0.5 # one position's size vs net worth
+max_gross_exposure = 1.5    # all positions together vs net worth (above 1 needs margin instruments)
+max_positions = 6
+
+# ---- strategy ------------------------------------------------------------------------------------
+# Fear rebound: buy extreme fear plus oversold prices, sell when the fear fades. See strategies/fear_rebound.py.
+[strategy]
+name = "strategies/fear_rebound.py:FearRebound"
+
+[strategy.params]
+vix_lookback = 252      # trading days of VIX history that define "normal"
+vix_fear_pct = 0.9      # VIX in the top 10% of that year = extreme fear
+fng_fear = 20           # Crypto Fear & Greed at or below this = extreme fear
+fng_calm = 50           # at or above this = fear has faded
+rsi_days = 14
+rsi_max = 30            # the market itself must be oversold
+mean_days = 20          # exit once the price is back at its 20-day average
+max_hold = 20           # or this many days after it was last oversold
+stop_atr = 3.0
+
+# ---- instruments ---------------------------------------------------------------------------------
+# data:   coinbase (crypto, keyless) | yahoo (stocks, ETFs, futures like GC=F, FX like EURUSD=X)
+# broker: paper | manual (alerts for wallets with no API) | coinbase | alpaca | anything you add in app.py
+# fee_rate is per side and drives paper/backtest accounting; set it to what your broker really charges.
+
+[[instruments]]
+symbol = "BTC-USD"
+asset_class = "crypto"
+data = "coinbase"
+broker = "coinbase"
+fee_rate = 0.009            # Coinbase intro taker fee (market orders)
+min_order = 5
+
+[[instruments]]
+symbol = "ETH-USD"
+asset_class = "crypto"
+data = "coinbase"
+broker = "coinbase"
+fee_rate = 0.009
+min_order = 5
+
+[[instruments]]
+symbol = "SOL-USD"
+asset_class = "crypto"
+data = "coinbase"
+broker = "alpaca"
+broker_symbol = "SOL/USD"   # Alpaca spells crypto pairs with a slash
+fee_rate = 0.0025
+min_order = 5
+
+[[instruments]]
+symbol = "SPY"
+asset_class = "etf"
+data = "yahoo"
+broker = "alpaca"
+fee_rate = 0.0
+min_order = 1
+
+[[instruments]]
+symbol = "GLD"              # gold through an ETF
+asset_class = "etf"
+data = "yahoo"
+broker = "alpaca"
+fee_rate = 0.0
+min_order = 1
+
+[[instruments]]
+symbol = "NVDA"
+asset_class = "stock"
+data = "yahoo"
+broker = "alpaca"
+fee_rate = 0.0
+min_order = 1
+
+[[instruments]]
+symbol = "GOLD"             # gold futures prices, traded by hand on a perp venue
+asset_class = "commodity"
+data = "yahoo"
+data_symbol = "GC=F"
+broker = "manual"
+broker_symbol = "GC-PERP"
+shortable = true
+margin = true
+fee_rate = 0.0003
+min_order = 10
+
+[[instruments]]
+symbol = "EURUSD"
+asset_class = "fx"
+data = "yahoo"
+data_symbol = "EURUSD=X"
+broker = "manual"
+broker_symbol = "EURUSD-PERP"
+shortable = true
+margin = true
+fee_rate = 0.0003
+min_order = 10
+
+# ---- fear gauges: data only, never traded ---------------------------------------------------------
+
+[[instruments]]
+symbol = "VIX"
+asset_class = "index"
+data = "yahoo"
+data_symbol = "^VIX"
+broker = "paper"
+tradable = false
+
+[[instruments]]
+symbol = "CRYPTO_FNG"
+asset_class = "index"
+data = "feargreed"
+broker = "paper"
+tradable = false

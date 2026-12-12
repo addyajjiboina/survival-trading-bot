@@ -136,7 +136,9 @@ def odds(cfg: Config, history: HistoricalData, first: datetime, last: datetime, 
 def fetch_history(cfg: Config, start: datetime, end: datetime) -> HistoricalData:
     from survival.app import PROVIDERS
 
-    lookback = cfg.strategy.trend_days + 60
+    from survival.strategy import load_strategy
+
+    lookback = max(cfg.strategy.trend_days, load_strategy(cfg.strategy).history_days) + 60
     days = (end - start).days + lookback
     out: dict[str, list[Bar]] = {}
     providers = {}

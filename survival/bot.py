@@ -136,6 +136,9 @@ class Bot:
                 bars[inst.symbol] = self.data.bars(inst, now, self.strategy.history_days)
             except Exception as exc:
                 log.warning("bars %s failed: %s", inst.symbol, exc)
+        prepare = getattr(self.strategy, "prepare", None)
+        if prepare is not None:
+            prepare(bars, self.cfg.instruments, now)  # optional hook: lets exit_due see other instruments' bars (e.g. a fear gauge)
         lines = []
         exited = set()
         for symbol, pos in self.ledger.positions().items():
@@ -160,6 +163,9 @@ class Bot:
             if sig.symbol in skip or sig.symbol in self.ledger.positions():
                 continue  # enforced here too, so a strategy that ignores `skip` can't double up
             inst = self.by_symbol[sig.symbol]
+            if not inst.tradable:
+                log.warning("strategy signalled %s, which is a data-only instrument; ignored", sig.symbol)
+                continue
             q = self._quotes([sig.symbol], now).get(sig.symbol)
             if q is None:
                 continue

@@ -13,6 +13,10 @@ A strategy is any object with these three things:
     exit_due(symbol, bars, direction, now) -> bool
         Should the open position in `symbol` (direction 1 long, -1 short) be closed at today's close?
 
+    prepare(bars, instruments, now) -> None   (optional)
+        Called once a day with every instrument's bars, before exit_due and signals. Use it when exits
+        depend on another instrument, such as a data-only fear gauge.
+
 The bot handles everything else: sizing, caps, stops, the cost of living, death. Strategies never place orders.
 """
 
@@ -61,3 +65,18 @@ def average_true_range(bars: list[Bar], n: int = 14) -> float | None:
         hi, lo, prev = bars[i].high, bars[i].low, bars[i - 1].close
         ranges.append(max(hi - lo, abs(hi - prev), abs(lo - prev)))
     return sum(ranges) / n
+
+
+def rsi(closes: list[float], n: int = 14) -> float | None:
+    """Wilder's relative strength index of the last close, 0 to 100; None without n + 1 closes."""
+    if n <= 0 or len(closes) < n + 1:
+        return None
+    gains = [max(b - a, 0.0) for a, b in zip(closes, closes[1:])]
+    losses = [max(a - b, 0.0) for a, b in zip(closes, closes[1:])]
+    avg_gain, avg_loss = sum(gains[:n]) / n, sum(losses[:n]) / n
+    for g, l in zip(gains[n:], losses[n:]):
+        avg_gain = (avg_gain * (n - 1) + g) / n
+        avg_loss = (avg_loss * (n - 1) + l) / n
+    if avg_loss == 0:
+        return 100.0 if avg_gain > 0 else 50.0
+    return 100 - 100 / (1 + avg_gain / avg_loss)

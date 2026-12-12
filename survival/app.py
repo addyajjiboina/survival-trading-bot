@@ -11,6 +11,7 @@ from survival.brokers.paper import PaperBroker
 from survival.config import Config
 from survival.data.base import DataRouter
 from survival.data.coinbase import CoinbasePublic
+from survival.data.feargreed import FearGreed
 from survival.data.yahoo import Yahoo
 from survival.ledger import Ledger
 from survival.notify import Notifier, TelegramNotifier
@@ -41,6 +42,7 @@ BROKERS: dict[str, Callable] = {
 PROVIDERS: dict[str, Callable] = {
     "coinbase": CoinbasePublic,
     "yahoo": Yahoo,
+    "feargreed": FearGreed,
 }
 
 

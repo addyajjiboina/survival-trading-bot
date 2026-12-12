@@ -14,7 +14,7 @@ import importlib.util
 from pathlib import Path
 
 from survival.config import StrategyConfig
-from survival.strategy.base import Signal, Strategy, average_true_range, completed, sma
+from survival.strategy.base import Signal, Strategy, average_true_range, completed, rsi, sma
 from survival.strategy.breakout import Breakout, View, view
 
 BUILTIN = {"breakout": Breakout}
@@ -43,5 +43,5 @@ def load_strategy(cfg: StrategyConfig) -> Strategy:
     return strategy
 
 
-__all__ = ["Breakout", "BUILTIN", "Signal", "Strategy", "View", "average_true_range", "completed", "load_strategy",
+__all__ = ["Breakout", "BUILTIN", "Signal", "Strategy", "View", "average_true_range", "completed", "load_strategy", "rsi",
            "sma", "view"]
