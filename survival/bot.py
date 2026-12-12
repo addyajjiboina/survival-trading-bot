@@ -178,7 +178,7 @@ class Bot:
             life = self.state(prices, now)
             price = q.ask if sig.direction > 0 else q.bid
             sizing = size_entry(inst, sig.direction, price, sig.stop, life, self.cfg.instinct, self.ledger.cash,
-                                self.ledger.gross_exposure(prices), len(positions))
+                                self.ledger.gross_exposure(prices), len(positions), scale=sig.scale)
             if not sizing.ok:
                 log.debug("skip %s: %s", sig.symbol, sizing.reason)
                 continue

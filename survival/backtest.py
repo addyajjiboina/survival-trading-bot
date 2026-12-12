@@ -20,7 +20,7 @@ from survival.config import Config
 from survival.data.base import DataRouter
 from survival.ledger import Ledger
 from survival.notify import RecordingNotifier
-from survival.stats import daily_returns, max_drawdown, sharpe, volatility
+from survival.stats import Payoff, daily_returns, max_drawdown, payoff, sharpe, volatility
 from survival.types import Bar, Quote
 
 
@@ -66,13 +66,17 @@ class Result:
     costs_paid: float
     sharpe: float | None = None
     volatility: float | None = None
+    payoff: Payoff | None = None
 
     def summary(self) -> str:
         fate = f"DIED {self.died_at:%Y-%m-%d}" if self.died_at else "alive"
         return (f"{self.start:%Y-%m-%d} -> {self.end:%Y-%m-%d}: {fate}, net worth {self.final_net_worth:.2f} "
                 f"(peak {self.peak_net_worth:.2f}, max drawdown {self.max_drawdown:.0%}), {self.trades} trades "
                 f"({self.wins} wins), cost of living paid {self.costs_paid:.2f}, "
-                f"Sharpe {_fmt(self.sharpe, '.2f')}, volatility {_fmt(self.volatility, '.0%')}")
+                f"Sharpe {_fmt(self.sharpe, '.2f')}, volatility {_fmt(self.volatility, '.0%')}"
+                + (f"\n  avg win {_fmt(self.payoff.avg_win, '.2f')}, avg loss {_fmt(self.payoff.avg_loss, '.2f')}, "
+                   f"break-even win rate {_fmt(self.payoff.breakeven_win_rate, '.0%')} "
+                   f"(actual {_fmt(self.payoff.win_rate, '.0%')})" if self.payoff and self.trades else ""))
 
 
 def _fmt(value: float | None, spec: str) -> str:
@@ -102,7 +106,8 @@ def run(cfg: Config, history: HistoricalData, start: datetime, end: datetime) ->
     if ledger.dead:
         final = ledger.net_worth({})
     return Result(born, min(now[0], end), final, peak, mdd, died, len(trades),
-                  sum(1 for t in trades if t["pnl"] > 0), ledger.costs_total(), sharpe(rets), volatility(rets))
+                  sum(1 for t in trades if t["pnl"] > 0), ledger.costs_total(), sharpe(rets), volatility(rets),
+                  payoff([t["pnl"] for t in trades]))
 
 
 def odds(cfg: Config, history: HistoricalData, first: datetime, last: datetime, horizon_days: int,

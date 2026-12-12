@@ -11,6 +11,7 @@ import itertools
 import math
 import statistics
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 PERIODS_PER_YEAR = 365
 
@@ -63,3 +64,31 @@ def max_drawdown(values: Sequence[float], start: float | None = None) -> float:
         if peak > 0:
             worst = max(worst, (peak - v) / peak)
     return worst
+
+
+@dataclass(frozen=True)
+class Payoff:
+    """How big wins are against losses, and the win rate needed to break even."""
+
+    avg_win: float | None
+    avg_loss: float | None  # a positive number
+    payoff_ratio: float | None  # avg_win / avg_loss
+    breakeven_win_rate: float | None  # avg_loss / (avg_win + avg_loss)
+    win_rate: float | None
+    expectancy: float | None  # average P&L per trade
+
+
+def payoff(pnls: Sequence[float]) -> Payoff:
+    """Payoff profile of closed trades' P&L. A trade at exactly zero counts as a loss of zero.
+
+    Example: wins of $37 and losses of $105 give a payoff ratio of 0.35 and a break-even win rate of 74%.
+    """
+    if not pnls:
+        return Payoff(None, None, None, None, None, None)
+    wins = [p for p in pnls if p > 0]
+    losses = [-p for p in pnls if p <= 0]
+    avg_win = statistics.fmean(wins) if wins else None
+    avg_loss = statistics.fmean(losses) if losses else None
+    ratio = avg_win / avg_loss if avg_win is not None and avg_loss else None
+    breakeven = avg_loss / (avg_win + avg_loss) if avg_win is not None and avg_loss is not None else None
+    return Payoff(avg_win, avg_loss, ratio, breakeven, len(wins) / len(pnls), statistics.fmean(pnls))

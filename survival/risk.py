@@ -44,6 +44,7 @@ def size_entry(
     cash: float,
     gross_exposure: float,
     open_positions: int,
+    scale: float = 1.0,
 ) -> Sizing:
     if state.dead:
         return _skip("dead")
@@ -54,7 +55,10 @@ def size_entry(
     distance = abs(price - stop)
     if price <= 0 or distance <= 0 or (direction > 0 and stop >= price) or (direction < 0 and stop <= price):
         return _skip("stop is on the wrong side of the price")
-    risk_dollars = state.net_worth * state.risk_pct / 100
+    # `scale` lets a strategy size a trade down (or up) from the instinct's risk, still under max_risk_pct.
+    risk_dollars = state.net_worth * min(state.risk_pct * max(scale, 0.0), cfg.max_risk_pct) / 100
+    if risk_dollars <= 0:
+        return _skip("strategy scaled this trade to zero")
     notional = risk_dollars / distance * price
     notional = min(notional, state.net_worth * cfg.max_position_fraction)
     room = max(0.0, state.net_worth * cfg.max_gross_exposure - gross_exposure)

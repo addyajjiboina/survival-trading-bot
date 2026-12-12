@@ -37,6 +37,7 @@ class Signal:
     strength: float  # bigger = more conviction; used to rank signals when room is limited
     stop: float  # protective stop price: below the price for longs, above for shorts
     reason: str
+    scale: float = 1.0  # multiplies the risk this trade takes (e.g. 0.5 = half size); still capped by max_risk_pct
 
 
 class Strategy(Protocol):

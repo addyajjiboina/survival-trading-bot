@@ -44,3 +44,21 @@ def test_sharpe_and_volatility_annualise_over_365_days() -> None:
     assert sharpe(returns) == pytest.approx(mean / sd * math.sqrt(365))
     assert volatility(returns) == pytest.approx(sd * math.sqrt(365))
     assert sharpe([-r for r in returns]) == pytest.approx(-(mean / sd) * math.sqrt(365))
+
+
+def test_payoff_matches_the_flash_9_example() -> None:
+    from survival.stats import payoff
+
+    p = payoff([37.0] * 148 + [-105.0] * 14)
+    assert p.payoff_ratio == pytest.approx(37 / 105)
+    assert p.breakeven_win_rate == pytest.approx(105 / 142)
+    assert p.win_rate == pytest.approx(148 / 162)
+    assert p.expectancy == pytest.approx((148 * 37 - 14 * 105) / 162)
+
+
+@pytest.mark.parametrize("pnls", [[], [5.0, 3.0], [-2.0]])
+def test_payoff_handles_no_wins_or_no_losses(pnls: list[float]) -> None:
+    from survival.stats import payoff
+
+    p = payoff(pnls)
+    assert p.breakeven_win_rate is None

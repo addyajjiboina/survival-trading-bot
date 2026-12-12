@@ -1,0 +1,166 @@
+"""Compare strategies over many lives, on the training period or on the unseen test periods.
+
+    uv run python research/compare.py --tune     # dual momentum settings, training period only
+    uv run python research/compare.py --final    # finalists on the two test periods
+
+Periods:
+- train:  Dec 2023 - Jun 2025, 180-day lives (settings are chosen here and nowhere else)
+- test A: Jan 2019 - Nov 2023, 365-day lives
+- test B: Jul 2025 - Dec 2026, 180-day lives
+Each life starts with $100, and a new one starts every 14 days.
+
+Trading P&L is what the trades made after fees, before the cost of living: final net worth - $100 + living
+costs paid. Net worth is after the cost of living.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import itertools
+import logging
+import statistics
+from datetime import UTC, datetime
+from pathlib import Path
+
+from survival.backtest import HistoricalData, Result, fetch_history, odds
+from survival.config import Config, load
+
+CONFIG = Path(
+    "research/fear_rebound.toml"
+)  # all eight markets plus the VIX and Fear & Greed gauges
+
+
+@dataclasses.dataclass(frozen=True)
+class Period:
+    """A stretch of history and the length of each life run on it."""
+
+    name: str
+    start: datetime
+    end: datetime
+    horizon: int
+
+
+TRAIN = Period(
+    "train Dec23-Jun25",
+    datetime(2023, 12, 1, tzinfo=UTC),
+    datetime(2025, 6, 30, tzinfo=UTC),
+    180,
+)
+TEST_A = Period(
+    "test A 2019-Nov23",
+    datetime(2019, 1, 1, tzinfo=UTC),
+    datetime(2023, 11, 30, tzinfo=UTC),
+    365,
+)
+TEST_B = Period(
+    "test B Jul25-Dec26",
+    datetime(2025, 7, 1, tzinfo=UTC),
+    datetime(2026, 12, 1, tzinfo=UTC),
+    180,
+)
+
+FEAR = {
+    "vix_fear_pct": 0.8,
+    "fng_fear": 25,
+    "rsi_max": 40,
+    "stop_atr": 2.0,
+    "exit_on_mean": False,
+    "max_hold": 20,
+}
+# Best on the training period (--tune): 62% of lives grew, median trading P&L +11.74, Sharpe 0.35.
+DM_CHOSEN = {"lookback_days": 60, "top_n": 3, "allow_short": False}
+
+
+def strategy(cfg: Config, name: str, **params: object) -> Config:
+    """Copy of cfg running strategy `name` with extra [strategy.params]."""
+    s = dataclasses.replace(
+        cfg.strategy, name=name, params={**cfg.strategy.params, **params}
+    )
+    instruments = (
+        cfg.instruments
+        if name != "breakout"
+        else [i for i in cfg.instruments if i.tradable]
+    )
+    return dataclasses.replace(cfg, strategy=s, instruments=instruments)
+
+
+def summary(label: str, lives: list[Result], start_capital: float) -> str:
+    """One line: lives, share that grew, median net worth, median trading P&L, drawdown and Sharpe."""
+    if not lives:
+        return f"{label:<40} no complete lives"
+    grew = sum(
+        r.died_at is None and r.final_net_worth > start_capital for r in lives
+    ) / len(lives)
+    nw = statistics.median(r.final_net_worth for r in lives)
+    pnl = statistics.median(
+        r.final_net_worth - start_capital + r.costs_paid for r in lives
+    )
+    dd = statistics.median(r.max_drawdown for r in lives)
+    sharpes = [r.sharpe for r in lives if r.sharpe is not None]
+    sharpe = f"{statistics.median(sharpes):6.2f}" if sharpes else "   n/a"
+    return f"{label:<40} {len(lives):5d} {grew:5.0%} {nw:8.2f} {pnl:+8.2f} {dd:6.0%} {sharpe:>7}"
+
+
+def table(
+    period: Period,
+    history: HistoricalData,
+    candidates: list[tuple[str, Config]],
+    capital: float,
+) -> None:
+    """Print one period's comparison."""
+    print(f"\n{period.name}  ({period.horizon}-day lives)")
+    print(
+        f"{'strategy':<40} {'lives':>5} {'grew':>5} {'net $':>8} {'trade P&L':>9} {'maxDD':>6} {'Sharpe':>7}"
+    )
+    for label, c in candidates:
+        lives, _ = odds(c, history, period.start, period.end, period.horizon)
+        print(summary(label, lives, capital))
+
+
+def main() -> None:
+    """Run --tune or --final."""
+    logging.basicConfig(level=logging.ERROR)
+    ap = argparse.ArgumentParser()
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--tune", action="store_true")
+    mode.add_argument("--final", action="store_true")
+    args = ap.parse_args()
+    cfg = load(CONFIG)
+    capital = cfg.starting_capital
+
+    if args.tune:
+        history = fetch_history(cfg, TRAIN.start, TRAIN.end)
+        candidates = [("built-in breakout", strategy(cfg, "breakout"))]
+        for lookback, top_n, short in itertools.product(
+            (60, 90, 180), (2, 3), (False, True)
+        ):
+            label = f"dual momentum {lookback}d top{top_n}{' +short' if short else ''}"
+            params = {"lookback_days": lookback, "top_n": top_n, "allow_short": short}
+            candidates.append(
+                (
+                    label,
+                    strategy(cfg, "strategies/dual_momentum.py:DualMomentum", **params),
+                )
+            )
+        table(TRAIN, history, candidates, capital)
+        return
+
+    dm = "strategies/dual_momentum.py:DualMomentum"
+    fpt = "strategies/fear_rebound.py:FearPlusTrend"
+    vt = "strategies/vol_target.py:VolTarget"
+    candidates = [
+        ("built-in breakout", strategy(cfg, "breakout")),
+        ("fear + trend", strategy(cfg, fpt, **FEAR)),
+        ("dual momentum", strategy(cfg, dm, **DM_CHOSEN)),
+        ("vol target + breakout", strategy(cfg, vt, inner="breakout")),
+        ("vol target + fear + trend", strategy(cfg, vt, inner=fpt, **FEAR)),
+        ("vol target + dual momentum", strategy(cfg, vt, inner=dm, **DM_CHOSEN)),
+    ]
+    for period in (TEST_A, TEST_B):
+        history = fetch_history(cfg, period.start, period.end)
+        table(period, history, candidates, capital)
+
+
+if __name__ == "__main__":
+    main()
