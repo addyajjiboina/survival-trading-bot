@@ -130,6 +130,11 @@ def main() -> None:
         action="store_true",
         help="dual momentum: cash vs always invested vs fallback",
     )
+    mode.add_argument(
+        "--risk",
+        action="store_true",
+        help="dual momentum, always invested, at 1%%, 2%% and 3%% risk",
+    )
     ap.add_argument(
         "--only",
         default="",
@@ -162,6 +167,29 @@ def main() -> None:
         return
 
     dm = "strategies/dual_momentum.py:DualMomentum"
+    if args.risk:
+        always = strategy(cfg, dm, **DM_CHOSEN, min_momentum=-1.0)
+        risk_candidates = [
+            (
+                f"always top 3, {pct:g}% risk per trade",
+                dataclasses.replace(
+                    always,
+                    instinct=dataclasses.replace(always.instinct, base_risk_pct=pct),
+                ),
+            )
+            for pct in (1.0, 2.0, 3.0)
+        ]
+        chosen = {"T": [TRAIN], "A": [TEST_A], "B": [TEST_B]}.get(
+            args.period or "", [TRAIN, TEST_A, TEST_B]
+        )
+        for period in chosen:
+            table(
+                period,
+                fetch_history(cfg, period.start, period.end),
+                risk_candidates,
+                capital,
+            )
+        return
     if args.cash:
         cash_candidates = [
             ("dual momentum: cash when nothing rises", strategy(cfg, dm, **DM_CHOSEN)),
