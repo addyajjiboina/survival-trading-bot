@@ -11,6 +11,8 @@ Entry (long only), on completed daily bars:
 - the market's fear gauge is extreme: Fear & Greed at or below `fng_fear`, or the VIX in the top
   `vix_fear_pct` of its last `vix_lookback` trading days
 - and the market itself is oversold: RSI(`rsi_days`) at or below `rsi_max`
+- and, if `trend_filter_days` is set, its long-term trend is still up: the close is above its
+  `trend_filter_days`-day average. This avoids "catching a falling knife" in a market that keeps falling.
 - stop at `stop_atr` x the 14-day average true range below the close
 
 Exit at the close when any of these happens:
@@ -55,6 +57,7 @@ class FearRebound:
         self.max_hold = int(p.get("max_hold", 20))
         self.stop_atr = float(p.get("stop_atr", 3.0))
         self.exit_on_mean = bool(p.get("exit_on_mean", True))
+        self.trend_filter_days = int(p.get("trend_filter_days", 0))  # 0 = off
         if (
             not 0 < self.vix_fear_pct < 1
             or not 0 <= self.fng_fear < self.fng_calm <= 100
@@ -63,7 +66,7 @@ class FearRebound:
                 "strategy.params: need 0 < vix_fear_pct < 1 and 0 <= fng_fear < fng_calm <= 100"
             )
         # Calendar days of bars to fetch: enough trading days for the VIX window, plus weekends and indicators.
-        self.history_days = int(self.vix_lookback * 1.5) + 60
+        self.history_days = int(max(self.vix_lookback, self.trend_filter_days) * 1.5) + 60
         self._vix: list[float] = []
         self._fng: list[float] = []
         self._crypto: set[str] = set()
@@ -128,6 +131,10 @@ class FearRebound:
             r, atr = rsi(closes, self.rsi_days), average_true_range(done, 14)
             if r is None or not atr or r > self.rsi_max:
                 continue
+            if self.trend_filter_days:
+                long_mean = sma(closes, self.trend_filter_days)
+                if long_mean is None or closes[-1] <= long_mean:
+                    continue  # long-term trend is down: don't catch a falling knife
             afraid, extremity, gauge = self._fear(inst.symbol)
             if not afraid:
                 continue

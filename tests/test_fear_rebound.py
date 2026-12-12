@@ -180,3 +180,22 @@ def test_fear_plus_trend_routes_exits_to_the_rule_that_entered(
     )
     combo.prepare(bars, instruments, NOW, {"BTC-USD": entry})  # type: ignore[attr-defined]
     assert combo.exit_due("BTC-USD", bars["BTC-USD"], 1, NOW) is expected
+
+
+@pytest.mark.parametrize(
+    ("closes", "expected"),
+    [
+        ([50.0 + i for i in range(200)] + [250.0 - 3 * i for i in range(1, 15)], {"BTC-USD"}),  # dip in an uptrend
+        ([300.0 - i for i in range(214)], set()),  # falling knife: long-term trend is down
+    ],
+)
+def test_uptrend_filter_skips_falling_knives(
+    instruments: list[Instrument], closes: list[float], expected: set[str]
+) -> None:
+    cfg = StrategyConfig(
+        name="strategies/fear_rebound.py:FearRebound", params={"vix_lookback": 60, "trend_filter_days": 200}
+    )
+    strategy = load_strategy(cfg)
+    bars = _bars(closes, [100.0] * 60, [15.0] * 60, [50.0] * 59 + [10.0])
+    strategy.prepare(bars, instruments, NOW)  # type: ignore[attr-defined]
+    assert {s.symbol for s in strategy.signals(bars, instruments, set(), NOW)} == expected  # type: ignore[attr-defined]
