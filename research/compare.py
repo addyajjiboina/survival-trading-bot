@@ -30,6 +30,20 @@ from survival.config import Config, load
 from survival.stats import daily_returns, max_drawdown, sharpe, volatility
 from survival.types import Instrument
 
+# The 11 S&P 500 sector ETFs: together they cover the whole US stock market, chosen without hindsight.
+SECTOR_ETFS = [
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "XLI",
+    "XLY",
+    "XLP",
+    "XLU",
+    "XLB",
+    "XLRE",
+    "XLC",
+]
 CONFIG = Path(
     "research/fear_rebound.toml"
 )  # all eight markets plus the VIX and Fear & Greed gauges
@@ -178,6 +192,11 @@ def main() -> None:
         help="dual momentum: cash vs always invested vs fallback",
     )
     mode.add_argument(
+        "--universe",
+        action="store_true",
+        help="the paper bot with and without the 11 sector ETFs",
+    )
+    mode.add_argument(
         "--bench", action="store_true", help="the paper bot vs buy & hold SPY and QAI"
     )
     mode.add_argument(
@@ -217,6 +236,28 @@ def main() -> None:
         return
 
     dm = "strategies/dual_momentum.py:DualMomentum"
+    if args.universe:
+        live = load(Path("paper/config.toml"))
+        spy = next(i for i in live.instruments if i.symbol == "SPY")
+        sectors = [
+            dataclasses.replace(spy, symbol=s, data_symbol="") for s in SECTOR_ETFS
+        ]
+        wider = dataclasses.replace(live, instruments=[*live.instruments, *sectors])
+        candidates = [
+            ("8 markets (live)", live),
+            ("8 markets + 11 US sector ETFs", wider),
+        ]
+        chosen = {"T": [TRAIN], "A": [TEST_A], "B": [TEST_B]}.get(
+            args.period or "", [TRAIN, TEST_A, TEST_B]
+        )
+        for period in chosen:
+            table(
+                period,
+                fetch_history(wider, period.start, period.end),
+                candidates,
+                capital,
+            )
+        return
     if args.bench:
         live = load(Path("paper/config.toml"))
         candidates = [("the paper bot (always top 3, 2% risk)", live)]
