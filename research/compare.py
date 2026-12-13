@@ -16,15 +16,19 @@ costs paid. Net worth is after the cost of living.
 from __future__ import annotations
 
 import argparse
+import bisect
 import dataclasses
 import itertools
 import logging
 import statistics
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from survival.app import build_data
 from survival.backtest import HistoricalData, Result, fetch_history, odds
 from survival.config import Config, load
+from survival.stats import daily_returns, max_drawdown, sharpe, volatility
+from survival.types import Instrument
 
 CONFIG = Path(
     "research/fear_rebound.toml"
@@ -102,6 +106,49 @@ def summary(label: str, lives: list[Result], start_capital: float) -> str:
     return f"{label:<40} {len(lives):5d} {grew:5.0%} {nw:8.2f} {pnl:+8.2f} {dd:6.0%} {sharpe:>7}"
 
 
+def hold_lives(
+    closes: list[tuple[float, float]], period: Period, capital: float
+) -> list[Result]:
+    """Buy-and-hold lives on a (time, close) series, on the same schedule as backtest lives (every 14 days).
+
+    Each life buys at the last close at or before its start and holds to its end, with no fees and no cost of
+    living, so its trade P&L equals its net worth change.
+    """
+    times = [t for t, _ in closes]
+    out = []
+    t = period.start
+    while t + timedelta(days=period.horizon) <= period.end:
+        end = t + timedelta(days=period.horizon)
+        i0 = bisect.bisect_right(times, t.timestamp()) - 1
+        i1 = bisect.bisect_right(times, end.timestamp()) - 1
+        if i0 >= 0 and i1 > i0:
+            # One value per calendar day, carrying the last close over weekends, as the bot's lives are valued.
+            values, j, day = [], i0, t
+            while day <= end:
+                while j + 1 < len(times) and times[j + 1] <= day.timestamp():
+                    j += 1
+                values.append(capital * closes[j][1] / closes[i0][1])
+                day += timedelta(days=1)
+            rets = daily_returns(values)
+            out.append(
+                Result(
+                    start=t,
+                    end=end,
+                    final_net_worth=values[-1],
+                    peak_net_worth=max(values),
+                    max_drawdown=max_drawdown(values),
+                    died_at=None,
+                    trades=0,
+                    wins=0,
+                    costs_paid=0.0,
+                    sharpe=sharpe(rets),
+                    volatility=volatility(rets),
+                )
+            )
+        t += timedelta(days=14)
+    return out
+
+
 def table(
     period: Period,
     history: HistoricalData,
@@ -129,6 +176,9 @@ def main() -> None:
         "--cash",
         action="store_true",
         help="dual momentum: cash vs always invested vs fallback",
+    )
+    mode.add_argument(
+        "--bench", action="store_true", help="the paper bot vs buy & hold SPY and QAI"
     )
     mode.add_argument(
         "--risk",
@@ -167,6 +217,30 @@ def main() -> None:
         return
 
     dm = "strategies/dual_momentum.py:DualMomentum"
+    if args.bench:
+        live = load(Path("paper/config.toml"))
+        candidates = [("the paper bot (always top 3, 2% risk)", live)]
+        chosen = {"T": [TRAIN], "A": [TEST_A], "B": [TEST_B]}.get(
+            args.period or "", [TRAIN, TEST_A, TEST_B]
+        )
+        data = build_data(cfg)
+        for period in chosen:
+            table(
+                period,
+                fetch_history(live, period.start, period.end),
+                candidates,
+                capital,
+            )
+            for label, symbol in (
+                ("buy & hold SPY", "SPY"),
+                ("buy & hold hedge funds (QAI)", "QAI"),
+            ):
+                inst = Instrument(symbol, "etf", "yahoo", "paper")
+                days = (period.end - period.start).days + 30
+                bars = data.bars(inst, period.end, days)
+                closes = sorted((float(b.start + b.seconds), b.close) for b in bars)
+                print(summary(label, hold_lives(closes, period, capital), capital))
+        return
     if args.risk:
         always = strategy(cfg, dm, **DM_CHOSEN, min_momentum=-1.0)
         risk_candidates = [
