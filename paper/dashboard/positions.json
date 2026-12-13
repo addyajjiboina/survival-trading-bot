@@ -1,5 +1,42 @@
 {
- "rows": [],
+ "rows": [
+  {
+   "symbol": "EURUSD",
+   "group": "FX",
+   "strategy": "momentum",
+   "direction": "long",
+   "qty": 46.298958334148445,
+   "avg_price": 1.0796395499999998,
+   "mark": 1.0791,
+   "stop": 1.0550007820129395,
+   "opened_at": "2026-12-13T00:12:31.764484+00:00",
+   "unrealized_pnl": -0.04
+  },
+  {
+   "symbol": "GLD",
+   "group": "Stocks & ETFs",
+   "strategy": "momentum",
+   "direction": "long",
+   "qty": 0.08001558602831456,
+   "avg_price": 340.960395,
+   "mark": 340.79,
+   "stop": 315.8064313616071,
+   "opened_at": "2026-12-13T00:12:31.764484+00:00",
+   "unrealized_pnl": -0.0136
+  },
+  {
+   "symbol": "SPY",
+   "group": "Stocks & ETFs",
+   "strategy": "momentum",
+   "direction": "long",
+   "qty": 0.050186877571011326,
+   "avg_price": 705.6426449999999,
+   "mark": 705.29,
+   "stop": 665.4628121512277,
+   "opened_at": "2026-12-13T00:12:31.764484+00:00",
+   "unrealized_pnl": -0.0177
+  }
+ ],
  "meta": [
   {
    "label": "export_dashboard.py",
@@ -13,7 +50,7 @@
   },
   {
    "label": "Exported",
-   "value": "2026-12-12T21:15:39+00:00"
+   "value": "2026-12-13T00:12:33+00:00"
   }
  ]
 }
