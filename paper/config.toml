@@ -6,6 +6,7 @@ db_path = "paper/survival.sqlite"
 kill_file = "paper/KILL"     # create this file to block new entries (exits and stops still run)
 cycle_seconds = 60
 eval_minute = 5             # strategy runs once a day, 5 minutes after 00:00 UTC (daily candles close then)
+stale_days = 5               # skip a market whose newest daily bar is older than this (weekends + holidays fit)
 
 # ---- the cost of living --------------------------------------------------------------------------
 # Charged every cycle against net worth. It grows on a schedule, so the bot has to grow faster than
@@ -59,6 +60,7 @@ stop_atr = 3.0              # protective stop 3 x the 14-day average true range 
 
 [[instruments]]
 symbol = "BTC-USD"
+stale_days = 2              # trades 24/7, so a daily bar more than 2 days old means a broken feed
 asset_class = "crypto"
 data = "coinbase"
 broker = "coinbase"
@@ -67,6 +69,7 @@ min_order = 5
 
 [[instruments]]
 symbol = "ETH-USD"
+stale_days = 2              # trades 24/7, so a daily bar more than 2 days old means a broken feed
 asset_class = "crypto"
 data = "coinbase"
 broker = "coinbase"
@@ -75,6 +78,7 @@ min_order = 5
 
 [[instruments]]
 symbol = "SOL-USD"
+stale_days = 2              # trades 24/7, so a daily bar more than 2 days old means a broken feed
 asset_class = "crypto"
 data = "coinbase"
 broker = "alpaca"

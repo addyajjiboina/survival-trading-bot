@@ -25,6 +25,7 @@ class Instrument:
     qty_step: float = 0.0  # 0 = any size; 1 = whole units (shares you can't split)
     min_order: float = 5.0  # smallest order in quote currency
     tradable: bool = True  # False = a data feed strategies read (VIX, a sentiment index); the bot never trades it
+    stale_days: float | None = None  # overrides Config.stale_days for this instrument (e.g. 2 for 24/7 crypto)
 
     def __post_init__(self) -> None:
         if self.asset_class not in ASSET_CLASSES:

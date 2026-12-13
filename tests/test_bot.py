@@ -147,3 +147,40 @@ def test_example_config_loads():
 def test_live_needs_the_confirm_phrase(tmp_path):
     with pytest.raises(ValueError, match="SURVIVAL_LIVE_CONFIRM"):
         cfg(tmp_path, mode="live")
+
+
+def test_stale_market_is_left_out_but_fresh_ones_still_trade(tmp_path):
+    bars = series([100] * 130 + [110])
+    now = day_after(bars, 130)
+    frozen = bars[:120]  # this feed stopped 10 days ago
+    bot, _, notes = make_bot(
+        tmp_path, {"BTC-USD": bars, "ETH-USD": frozen}, [crypto(), crypto("ETH-USD")], now, stale_days=5.0
+    )
+    bot.cycle()
+    assert set(bot.ledger.positions()) == {"BTC-USD"}
+    assert any("Stale data, left out today: ETH-USD" in m for m in notes.messages)
+
+
+def test_per_instrument_stale_limit_overrides_the_default(tmp_path):
+    bars = series([100] * 130 + [110])
+    now = day_after(bars, 130) + timedelta(days=3)  # newest bar ended 3 days ago
+    bot, _, notes = make_bot(tmp_path, {"BTC-USD": bars}, [crypto(stale_days=2.0)], now, stale_days=5.0)
+    bot.cycle()
+    assert bot.ledger.positions() == {}
+    assert any("No fresh price data" in m for m in notes.messages)
+
+
+def test_when_every_market_is_stale_the_day_is_retried(tmp_path):
+    bars = series([100] * 130 + [110])
+    stale_now = day_after(bars, 130) + timedelta(days=10)
+    bot, clock, notes = make_bot(tmp_path, {"BTC-USD": bars}, [crypto()], stale_now, stale_days=5.0)
+    bot.cycle()
+    assert bot.ledger.positions() == {}
+    assert any("No fresh price data" in m and "will retry" in m for m in notes.messages)
+    # the feed comes back later the same day: the strategy runs then
+    fresh = series([100] * 140 + [110])
+    bot.data.providers["hist"] = HistoricalData({"BTC-USD": fresh})
+    clock[0] = datetime.fromtimestamp(fresh[-1].start + 86400, timezone.utc) + timedelta(hours=1)
+    assert clock[0].date() == stale_now.date()
+    bot.cycle()
+    assert set(bot.ledger.positions()) == {"BTC-USD"}

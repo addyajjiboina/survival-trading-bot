@@ -74,6 +74,7 @@ class Config:
     kill_file: Path = Path("data/KILL")
     cycle_seconds: float = 60.0
     eval_minute: int = 5  # daily strategy run, minutes after 00:00 UTC (daily candles close at midnight UTC)
+    stale_days: float = 5.0  # a market whose newest completed daily bar ended longer ago than this is left out
     burn: BurnConfig = field(default_factory=BurnConfig)
     instinct: InstinctConfig = field(default_factory=InstinctConfig)
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
@@ -95,6 +96,8 @@ class Config:
             raise ValueError("mode must be paper or live")
         if self.live and self.secrets.live_confirm != LIVE_CONFIRM_PHRASE:
             raise ValueError(f"live mode needs SURVIVAL_LIVE_CONFIRM={LIVE_CONFIRM_PHRASE} in the environment")
+        if self.stale_days <= 0 or any(i.stale_days is not None and i.stale_days <= 0 for i in self.instruments):
+            raise ValueError("stale_days must be positive")
         if self.starting_capital <= self.instinct.death_line:
             raise ValueError("starting_capital must be above life.instinct.death_line")
         symbols = [i.symbol for i in self.instruments]
@@ -140,6 +143,7 @@ def from_dict(raw: dict, secrets: Secrets | None = None) -> Config:
         kill_file=Path(raw.get("kill_file", "data/KILL")),
         cycle_seconds=float(raw.get("cycle_seconds", 60.0)),
         eval_minute=int(raw.get("eval_minute", 5)),
+        stale_days=float(raw.get("stale_days", 5.0)),
         burn=BurnConfig(**life.get("burn", {})),
         instinct=InstinctConfig(**life.get("instinct", {})),
         strategy=StrategyConfig(**raw.get("strategy", {})),

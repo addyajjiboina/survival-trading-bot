@@ -16,7 +16,7 @@ from survival.life.instinct import LifeState, SurvivalInstinct
 from survival.notify import Notifier
 from survival.risk import size_entry
 from survival.strategy import Strategy, load_strategy
-from survival.types import Instrument, OrderRequest, Quote
+from survival.types import Bar, Instrument, OrderRequest, Quote
 
 log = logging.getLogger("survival")
 
@@ -98,8 +98,10 @@ class Bot:
             return self.state(prices, now)
         self.check_stops(now, quotes)
         if self._daily_due(now):
+            previous = self.ledger.get("last_eval_day") or ""
             self.ledger.set("last_eval_day", now.strftime("%Y-%m-%d"))
-            self.daily(now)
+            if not self.daily(now):
+                self.ledger.set("last_eval_day", previous)  # no fresh data at all: try again next cycle
         positions = self.ledger.positions()
         quotes.update(self._quotes([s for s in positions if s not in quotes], now))
         prices = {s: q.mid for s, q in quotes.items()}
@@ -129,20 +131,43 @@ class Bot:
                 if pnl is not None:
                     self.notifier.send(f"STOP {symbol} at {fill:.6g}. P&L {pnl:+.2f}.")
 
-    def daily(self, now: datetime) -> None:
+    def stale_symbols(self, bars: dict[str, list[Bar]], now: datetime) -> list[str]:
+        """Instruments whose newest completed daily bar ended more than their stale_days ago, or that have none."""
+        stale = []
+        for inst in self.cfg.instruments:
+            if inst.symbol not in bars:
+                continue
+            ends = [b.start + b.seconds for b in bars[inst.symbol] if b.start + b.seconds <= now.timestamp()]
+            limit = (inst.stale_days or self.cfg.stale_days) * 86400
+            if not ends or now.timestamp() - max(ends) > limit:
+                stale.append(inst.symbol)
+        return stale
+
+    def daily(self, now: datetime) -> bool:
+        """The once-a-day strategy step. Returns False, trading nothing, when no tradable market has fresh data."""
         bars = {}
         for inst in self.cfg.instruments:
             try:
                 bars[inst.symbol] = self.data.bars(inst, now, self.strategy.history_days)
             except Exception as exc:
                 log.warning("bars %s failed: %s", inst.symbol, exc)
+        # Stale-data guard: never decide on old prices (a frozen feed, a holiday gap, a provider outage). A stale
+        # market is left out of today's ranking, entries and rule-based exits; its stop still applies.
+        stale = self.stale_symbols(bars, now)
+        for symbol in stale:
+            log.warning("bars %s are stale; left out today", symbol)
+            del bars[symbol]
+        if not any(i.tradable and i.symbol in bars for i in self.cfg.instruments):
+            self.notifier.send(f"Daily {now:%Y-%m-%d}\nNo fresh price data for any market "
+                               f"(stale: {', '.join(stale) or 'none'}); no trades, will retry next run.")
+            return False
         prepare = getattr(self.strategy, "prepare", None)
         if prepare is not None:
             # Optional hook: lets exit_due see other instruments' bars (e.g. a fear gauge) and why each open
             # position was opened (so a strategy made of several can route an exit to the one that entered).
             entries = {s: self.ledger.entry_reason(s) or "" for s in self.ledger.positions()}
             prepare(bars, self.cfg.instruments, now, entries)
-        lines = []
+        lines = [f"Stale data, left out today: {', '.join(stale)}"] if stale else []
         exited = set()
         for symbol, pos in self.ledger.positions().items():
             if symbol in bars and self.strategy.exit_due(symbol, bars[symbol], pos.direction, now):
@@ -190,6 +215,7 @@ class Bot:
         life = self.state({s: x.mid for s, x in quotes.items()}, now)
         body = "\n".join(lines) if lines else "No trades today."
         self.notifier.send(f"Daily {now:%Y-%m-%d}\n{body}\n{life.summary()}")
+        return True
 
     def die(self, now: datetime, quotes: dict[str, Quote], prices: dict[str, float], life: LifeState) -> None:
         for symbol in list(self.ledger.positions()):
