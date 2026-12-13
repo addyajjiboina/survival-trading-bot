@@ -10,6 +10,7 @@ Run from the repo root: uv run python paper/export_dashboard.py
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import sqlite3
@@ -80,6 +81,10 @@ class HistoryRow:
     cash: float
     costs: float
     phase: str
+    spy_value: (
+        float | None
+    )  # what $100 put into SPY at the bot's start was worth at this time
+    hf_value: float | None  # the same for QAI, an ETF that tracks hedge fund returns
 
 
 def group_of(by_symbol: dict[str, Instrument], symbol: str) -> str:
@@ -165,15 +170,74 @@ def read_positions(
     return out
 
 
-def read_history(conn: sqlite3.Connection) -> list[HistoryRow]:
-    """Read the last snapshot of each UTC day, so the chart has one point per day."""
+# Benchmarks: $100 bought at the bot's start, held. Neither pays a cost of living, unlike the bot.
+BENCHMARKS: dict[str, str] = {"spy_value": "SPY", "hf_value": "QAI"}
+
+
+def benchmark_prices(
+    cfg: Config, born: datetime, now: datetime
+) -> dict[str, list[tuple[float, float]]]:
+    """(time, price) points per benchmark field from just before `born` up to now, oldest first.
+
+    Daily closes are stamped at each bar's end; the latest live mid price is added as a final point.
+    """
+    data = build_data(cfg)
+    days = (now - born).days + 10
+    out: dict[str, list[tuple[float, float]]] = {}
+    for field, symbol in BENCHMARKS.items():
+        inst = Instrument(symbol, "etf", "yahoo", "paper")
+        try:
+            bars = [
+                b
+                for b in data.bars(inst, now, days)
+                if b.start + b.seconds <= now.timestamp()
+            ]
+            points = [(float(b.start + b.seconds), b.close) for b in bars]
+            points.append((now.timestamp(), data.quote(inst, now).mid))
+            out[field] = sorted(points)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            log.warning("benchmark %s failed: %s", symbol, exc)
+    return out
+
+
+def value_at(
+    points: list[tuple[float, float]], base: float, when: float
+) -> float | None:
+    """Value of $100 bought at `base` time, at time `when`, using the latest price at or before each time."""
+    times = [t for t, _ in points]
+    i0 = bisect.bisect_right(times, base) - 1
+    i1 = bisect.bisect_right(times, when) - 1
+    if i0 < 0 or i1 < 0 or points[i0][1] <= 0:
+        return None
+    return round(100 * points[i1][1] / points[i0][1], 4)
+
+
+def read_history(
+    conn: sqlite3.Connection,
+    benchmarks: dict[str, list[tuple[float, float]]] | None = None,
+) -> list[HistoryRow]:
+    """Read the last snapshot of each UTC day, so the chart has one point per day, with benchmark values."""
     rows = conn.execute(
         "SELECT ts, net_worth, equity, cash, costs, phase FROM snapshots ORDER BY ts"
     ).fetchall()
+    benchmarks = benchmarks or {}
+    born = datetime.fromisoformat(rows[0][0]).timestamp() if rows else 0.0
     by_day: dict[str, HistoryRow] = {}
     for ts, nw, eq, cash, costs, phase in rows:
+        when = datetime.fromisoformat(ts).timestamp()
+        values = {
+            f: value_at(benchmarks[f], born, when) if f in benchmarks else None
+            for f in BENCHMARKS
+        }
         by_day[ts[:10]] = HistoryRow(
-            ts, round(nw, 4), round(eq, 4), round(cash, 4), round(costs, 4), phase
+            ts,
+            round(nw, 4),
+            round(eq, 4),
+            round(cash, 4),
+            round(costs, 4),
+            phase,
+            values["spy_value"],
+            values["hf_value"],
         )
     return list(by_day.values())
 
@@ -212,7 +276,12 @@ def main() -> None:
     try:
         write("trades.json", read_trades(conn, by_symbol), meta)
         write("positions.json", read_positions(conn, cfg, by_symbol), meta)
-        write("history.json", read_history(conn), meta)
+        first = conn.execute("SELECT MIN(ts) FROM snapshots").fetchone()[0]
+        now = datetime.now(UTC)
+        bench = (
+            benchmark_prices(cfg, datetime.fromisoformat(first), now) if first else {}
+        )
+        write("history.json", read_history(conn, bench), meta)
     finally:
         conn.close()
     log.info("wrote %s", ", ".join(p.name for p in sorted(OUT.glob("*.json"))))
