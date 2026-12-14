@@ -1,11 +1,12 @@
 # Paper bot status
 
-Last run: 2026-12-13T20:15Z
+Last run: 2026-12-14T00:12Z
 
 ```
 mode paper | born 2026-12-12 | alive
-last cycle 2026-12-13T20:15:37.668217+00:00: net worth 99.84, equity 99.93, cash -12.70, cost of living paid 0.09, steady (0% pressure)
+last cycle 2026-12-14T00:12:34.384324+00:00: net worth 99.79, equity 99.88, cash -34.59, cost of living paid 0.10, steady (0% pressure)
   LONG  GLD 0.0800156 @ 340.96 stop 315.8064313616071
   LONG  SPY 0.0501869 @ 705.643 stop 665.4628121512277
   LONG  EURUSD 46.299 @ 1.07964 stop 1.0550007820129395
+  LONG  GOLD 0.00581903 @ 3760.78 stop 3415.871268136161
 ```
