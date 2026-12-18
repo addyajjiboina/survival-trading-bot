@@ -7,10 +7,10 @@
    "direction": "long",
    "qty": 46.298958334148445,
    "avg_price": 1.0796395499999998,
-   "mark": 1.0683,
+   "mark": 1.0687,
    "stop": 1.0550007820129395,
    "opened_at": "2026-12-13T00:12:31.764484+00:00",
-   "unrealized_pnl": -0.54
+   "unrealized_pnl": -0.5215
   },
   {
    "symbol": "GLD",
@@ -19,10 +19,10 @@
    "direction": "long",
    "qty": 0.08001558602831456,
    "avg_price": 340.960395,
-   "mark": 333.81,
+   "mark": 334.8,
    "stop": 315.8064313616071,
    "opened_at": "2026-12-13T00:12:31.764484+00:00",
-   "unrealized_pnl": -0.5721
+   "unrealized_pnl": -0.4929
   },
   {
    "symbol": "GOLD",
@@ -31,10 +31,10 @@
    "direction": "long",
    "qty": 0.005819025944819813,
    "avg_price": 3760.77945,
-   "mark": 3655.8,
+   "mark": 3670.2,
    "stop": 3415.871268136161,
    "opened_at": "2026-12-14T00:12:34.384324+00:00",
-   "unrealized_pnl": -0.6174
+   "unrealized_pnl": -0.5336
   },
   {
    "symbol": "SPY",
@@ -43,10 +43,10 @@
    "direction": "long",
    "qty": 0.050186877571011326,
    "avg_price": 705.6426449999999,
-   "mark": 725.52,
+   "mark": 726.77,
    "stop": 665.4628121512277,
    "opened_at": "2026-12-13T00:12:31.764484+00:00",
-   "unrealized_pnl": 0.9976
+   "unrealized_pnl": 1.0603
   }
  ],
  "meta": [
@@ -62,7 +62,7 @@
   },
   {
    "label": "Exported",
-   "value": "2026-12-18T16:15:45+00:00"
+   "value": "2026-12-18T20:15:47+00:00"
   }
  ]
 }
